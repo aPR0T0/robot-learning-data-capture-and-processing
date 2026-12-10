@@ -75,6 +75,12 @@ def view_id(camera: str, frame: int) -> str:
     return f"{camera}_{int(frame):05d}"
 
 
+def _range(x) -> list[float] | None:
+    x = np.asarray(x, float)
+    x = x[np.isfinite(x)]
+    return [float(x.min()), float(x.max())] if x.size else None     # None: the hand was never seen
+
+
 def write_bundle(out: str | Path, *, fps: float, task: str, grippers: dict[str, dict], cameras: dict[str, dict],
                  source: dict, world: str = "", primary: str | None = None, views_per_camera: int = 24,
                  keyframe: int | None = None) -> Path:
@@ -119,7 +125,7 @@ def write_bundle(out: str | Path, *, fps: float, task: str, grippers: dict[str, 
             "seconds": float(t[-1]) if n else 0.0, "world": world or "rlcap world frame (z up, metres)",
             "primary": primary, "keyframe": key,
             "grippers": [{"name": g, "robot": d.get("robot"),
-                          "width_range_m": [float(np.nanmin(d["width"])), float(np.nanmax(d["width"]))]}
+                          "width_range_m": _range(d["width"])}
                          for g, d in grippers.items()],
             "cameras": cams, "views": views}
     np.savez_compressed(out / "trajectory.npz", **arrays)

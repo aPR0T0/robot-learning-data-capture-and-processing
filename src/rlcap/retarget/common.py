@@ -31,14 +31,23 @@ def apply(T: np.ndarray, pts: np.ndarray) -> np.ndarray:
 def mat_to_pose(T: np.ndarray) -> np.ndarray:
     """(..., 4, 4) -> (..., 6) xyz + rotvec (the vlab-demo/2 TCP convention)."""
     T = np.asarray(T, float)
-    rv = Rot.from_matrix(T[..., :3, :3].reshape(-1, 3, 3)).as_rotvec().reshape(T.shape[:-2] + (3,))
-    return np.concatenate([T[..., :3, 3], rv], -1)
+    R = T[..., :3, :3].reshape(-1, 3, 3)
+    ok = np.isfinite(R).all((1, 2))                   # frames with no hand stay NaN (newer scipy raises on NaN)
+    rv = np.full((len(R), 3), np.nan)
+    if ok.any():
+        rv[ok] = Rot.from_matrix(R[ok]).as_rotvec()
+    return np.concatenate([T[..., :3, 3], rv.reshape(T.shape[:-2] + (3,))], -1)
 
 
 def pose_to_mat(p: np.ndarray) -> np.ndarray:
     p = np.asarray(p, float)
     T = np.zeros(p.shape[:-1] + (4, 4))
-    T[..., :3, :3] = Rot.from_rotvec(p[..., 3:].reshape(-1, 3)).as_matrix().reshape(p.shape[:-1] + (3, 3))
+    rv = p[..., 3:].reshape(-1, 3)
+    ok = np.isfinite(rv).all(1)
+    R = np.full((len(rv), 3, 3), np.nan)
+    if ok.any():
+        R[ok] = Rot.from_rotvec(rv[ok]).as_matrix()
+    T[..., :3, :3] = R.reshape(p.shape[:-1] + (3, 3))
     T[..., :3, 3] = p[..., :3]
     T[..., 3, 3] = 1
     return T

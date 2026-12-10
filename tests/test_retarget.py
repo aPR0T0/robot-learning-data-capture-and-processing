@@ -104,3 +104,22 @@ def test_urdf_hand(tmp_path):
     kp = H.hand_fk(curl)
     q, e = rt.solve(kp, rt.q0)
     assert abs(q[0] - 0.5) < 0.05 and e < 0.005
+
+
+def test_no_hand_video_gives_invalid_not_crash():
+    """A track with no detections (all NaN) retargets to all-invalid frames instead of raising."""
+    import numpy as np
+    from rlcap.retarget import make_retargeter
+    from rlcap.retarget.common import mat_to_pose, pose_to_mat
+    from rlcap.tracking.schema import HandTrack
+
+    kp = np.full((8, 2, 21, 3), np.nan)
+    tr = HandTrack(kp, np.zeros((8, 2, 21)), 15.0, ["left", "right"], "camera", "mediapipe")
+    res = make_retargeter("aloha_gripper")(tr)
+    assert res.grippers
+    for d in res.grippers.values():
+        assert not np.asarray(d["valid"]).any()
+    T = np.tile(np.eye(4), (3, 1, 1)); T[1] = np.nan
+    P = mat_to_pose(T)
+    assert np.isnan(P[1]).all() and np.allclose(P[[0, 2]], 0)
+    assert np.isnan(pose_to_mat(P)[1, :3, :3]).all()
