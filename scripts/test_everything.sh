@@ -84,6 +84,18 @@ assert tr.keypoints.shape == (15, 2, 21, 3) and tr.frame == "camera", tr.keypoin
 assert not tr.visible("right").any()
 out = api.human_video_to_demo(v, d / "demo", tracker="mediapipe", robot="aloha_gripper")
 print(json.loads((out / "summary.json").read_text()))
+# real detection: MediaPipe's public two-hands sample photo held still for 10 frames
+import urllib.request, io
+from PIL import Image
+url = "https://storage.googleapis.com/mediapipe-tasks/hand_landmarker/woman_hands.jpg"
+img = np.asarray(Image.open(io.BytesIO(urllib.request.urlopen(url, timeout=30).read())).convert("RGB"))
+tr = make_tracker("mediapipe").track(np.repeat(img[None], 10, 0), 10)
+vis = {s: int(tr.visible(s).sum()) for s in tr.hands}
+print("hands visible per side over 10 frames:", vis, flush=True)
+assert sum(vis.values()) >= 10, vis
+k = tr.keypoints[~np.isnan(tr.keypoints).any(-1)]
+assert np.all(k[:, 2] > 0) and np.all(k[:, 2] < 5), "lifted depth outside 0-5 m"
+print("lifted depth range m:", float(k[:, 2].min()), float(k[:, 2].max()))
 EOF
 stage nanobanana_client_build python - <<'EOF'
 # the real google-genai client path up to the network call: missing key is reported clearly
