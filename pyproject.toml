@@ -18,10 +18,10 @@ aloha = ["h5py>=3.9", "opencv-python-headless>=4.8", "dynamixel-sdk>=3.7"]
 # hand trackers
 cartwheel = []                                   # stdlib HTTP only (Scenario / Cartwheel API)
 nanobanana = ["google-genai>=1.0"]
-mediapipe = ["mediapipe>=0.10"]
-video = ["opencv-python-headless>=4.8"]
+mediapipe = ["mediapipe>=0.10"]                  # pulls full OpenCV: needs the system libGL (apt install libgl1)
+video = ["opencv-python-headless>=4.8", "imageio>=2.31", "imageio-ffmpeg>=0.5"]
 # exporters
-lerobot = ["lerobot>=0.4"]
+lerobot = ["lerobot[dataset]>=0.4"]
 all = ["rlcap[aloha,nanobanana,mediapipe,video]"]
 test = ["pytest>=8", "h5py>=3.9", "omegaconf>=2.3"]   # omegaconf: robot-learning integration tests
 

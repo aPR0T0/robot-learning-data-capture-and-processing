@@ -16,10 +16,7 @@ def read_video(path: str | Path, stride: int = 1, max_frames: int | None = None)
         files = sorted(p for p in path.iterdir() if p.suffix.lower() in (".png", ".jpg", ".jpeg"))[::stride]
         files = files[:max_frames] if max_frames else files
         return np.stack([np.asarray(Image.open(f).convert("RGB")) for f in files]), 30.0
-    try:
-        import cv2
-    except ImportError:
-        cv2 = None
+    cv2 = _cv2()
     if cv2 is not None:
         cap = cv2.VideoCapture(str(path))
         if not cap.isOpened():
@@ -37,8 +34,10 @@ def read_video(path: str | Path, stride: int = 1, max_frames: int | None = None)
             i += 1
         cap.release()
         return np.stack(frames), float(fps)
-    import imageio.v3 as iio
-
+    try:
+        import imageio.v3 as iio
+    except ImportError as e:
+        raise ImportError("reading video needs OpenCV or imageio: pip install 'rlcap[video]'") from e
     meta = iio.immeta(path)
     frames = iio.imread(path)[::stride]
     return (frames[:max_frames] if max_frames else frames), float(meta.get("fps", 30.0))
@@ -47,19 +46,30 @@ def read_video(path: str | Path, stride: int = 1, max_frames: int | None = None)
 def write_video(path: str | Path, frames: np.ndarray, fps: float) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        import cv2
-
+    cv2 = _cv2()
+    if cv2 is not None:
         h, w = frames.shape[1:3]
         vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
         for f in frames:
             vw.write(np.ascontiguousarray(f[:, :, ::-1]))
         vw.release()
-    except ImportError:
-        import imageio.v3 as iio
-
+    else:
+        try:
+            import imageio.v3 as iio
+        except ImportError as e:
+            raise ImportError("writing video needs OpenCV or imageio: pip install 'rlcap[video]'") from e
         iio.imwrite(path, frames, fps=fps)
     return path
+
+
+def _cv2():
+    """OpenCV if it imports; None otherwise (not installed, or the full build without the system libGL)."""
+    try:
+        import cv2
+
+        return cv2
+    except ImportError:
+        return None
 
 
 def write_frames(folder: str | Path, frames: np.ndarray, ext: str = "jpg") -> Path:

@@ -27,6 +27,11 @@ stage() {   # stage NAME CMD...
   echo "${RESULTS[-1]}"
 }
 
+# ------------------------------------------------------------------ 0. system libraries (OpenCV / MediaPipe need libGL)
+if ! ldconfig -p 2>/dev/null | grep -q libGL.so.1; then
+  stage apt_libgl bash -c "sudo -n apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgl1 libglib2.0-0"
+fi
+
 # ------------------------------------------------------------------ 1. core install + unit tests
 stage install_core bash -c "uv venv --python 3.12 --clear .venv && . .venv/bin/activate && uv pip install -e '.[test]'"
 . .venv/bin/activate
@@ -111,7 +116,7 @@ z=np.load('$CLI/r_insp.npz'); assert z['joints/rh/q'].shape==(40,6); print('ok')
 stage cli_demo_all_robots bash -c "for r in aloha_gripper umi_gripper franka_hand dex5 inspire_like; do \
     rlcap demo none.mp4 --tracker synthetic --robot \$r --out $CLI/demo_\$r tracker.frames=30 tracker.hands=[left,right] || exit 1; done"
 stage cli_demo_video_bundle python - <<EOF
-# a real video file through `rlcap demo` (tracker fed by the file's frames) -> rig.yaml + bundle
+# a real video file through the demo pipeline (tracker fed by the file's frames) -> rig.yaml + bundle
 import json, subprocess, numpy as np, pathlib, yaml, sys
 sys.path.insert(0, "tests")
 from helpers import camera_hand_sequence, project

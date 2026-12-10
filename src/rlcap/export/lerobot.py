@@ -17,8 +17,11 @@ def episodes_to_lerobot(episodes: list[str | Path], repo_id: str, root: str | Pa
                         use_videos: bool = True, push: bool = False) -> Path:
     try:
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
-    except ImportError:                                   # older lerobot layouts
-        from lerobot.common.datasets.lerobot_dataset import LeRobotDataset
+    except ModuleNotFoundError as e:                      # older lerobot layouts (< 0.3)
+        try:
+            from lerobot.common.datasets.lerobot_dataset import LeRobotDataset
+        except ModuleNotFoundError:
+            raise e from None
 
     first = read_episode(episodes[0])
     D = first["qpos"].shape[1]
