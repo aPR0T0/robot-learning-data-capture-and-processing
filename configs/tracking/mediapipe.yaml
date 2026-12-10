@@ -1,0 +1,10 @@
+# Local, offline MediaPipe Hands (pip extra: rlcap[mediapipe]).
+type: mediapipe
+hands: [left, right]
+stride: 1
+model_complexity: 1
+min_detection_confidence: 0.5
+hfov_deg: 65
+K: null
+hand_scale: 1.0
+mirrored: false              # true for selfie / front-camera video

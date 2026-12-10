@@ -1,0 +1,9 @@
+# Drop into robot-learning's configs/pipeline/ to rebuild a human hand demo (rlcap demo ...) in Steel, exactly like
+# any other rig. Or skip the file and pass it on the command line:
+#   vlab run demo_real2sim demo.impl=data/generic_demo demo.spec=/path/to/runs/pick/rig.yaml
+defaults: [demo_real2sim.yaml]
+name: demo_human_hand
+nodes:
+  demo:
+    impl: data/generic_demo
+    params: {spec: runs/pick/rig.yaml}     # the folder `rlcap demo VIDEO --out runs/pick` wrote

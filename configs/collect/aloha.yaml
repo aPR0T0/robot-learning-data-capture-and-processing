@@ -1,0 +1,20 @@
+# ALOHA / ALOHA 2: two WidowX leaders -> two ViperX followers, four cameras, 50 Hz (Zhao et al., RSS 2023).
+# Ports use ALOHA's udev names. ids = primary motors in ALOHA order (waist, shoulder, elbow, forearm_roll,
+# wrist_angle, wrist_rotate, gripper); the shadow shoulder / elbow motors follow in firmware.
+fps: 50
+image_size: [640, 480]
+compress: true
+jpeg_quality: 90
+arms:
+  left:
+    leader:   {type: dynamixel, port: /dev/ttyDXL_master_left, ids: [1, 2, 4, 6, 7, 8, 9], gripper_ticks: [1545, 2187]}
+    follower: {type: dynamixel, port: /dev/ttyDXL_puppet_left, ids: [1, 2, 4, 6, 7, 8, 9], gripper_ticks: [1400, 2600]}
+  right:
+    leader:   {type: dynamixel, port: /dev/ttyDXL_master_right, ids: [1, 2, 4, 6, 7, 8, 9], gripper_ticks: [1545, 2187]}
+    follower: {type: dynamixel, port: /dev/ttyDXL_puppet_right, ids: [1, 2, 4, 6, 7, 8, 9], gripper_ticks: [1400, 2600]}
+gripper_map: {left: [0.0, 1.0], right: [0.0, 1.0]}
+cameras:
+  cam_high:        {type: opencv, device: /dev/CAM_HIGH, width: 640, height: 480, fps: 30}
+  cam_low:         {type: opencv, device: /dev/CAM_LOW, width: 640, height: 480, fps: 30}
+  cam_left_wrist:  {type: opencv, device: /dev/CAM_LEFT_WRIST, width: 640, height: 480, fps: 30}
+  cam_right_wrist: {type: opencv, device: /dev/CAM_RIGHT_WRIST, width: 640, height: 480, fps: 30}

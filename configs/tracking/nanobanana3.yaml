@@ -1,0 +1,15 @@
+# Nano Banana 3 (Gemini image model) as a hand keypoint tracker. GEMINI_API_KEY, or vertexai: true + project.
+# `model` accepts a Gemini model id or an alias (nano-banana, nano-banana-pro, nano-banana-3);
+# nano-banana-3 resolves to $RLCAP_NANOBANANA3_MODEL, else the newest known id.
+type: nanobanana
+model: nano-banana-3
+hands: [left, right]
+stride: 3                    # query every 3rd frame, interpolate between
+concurrency: 8
+image_max_side: 1024
+hfov_deg: 65                 # camera FOV guess when K is not given
+K: null
+hand_scale: 1.0              # 1.0 = average adult hand
+vertexai: false
+project: null
+location: global

@@ -1,0 +1,8 @@
+# One human hand -> a UMI / Franka-style parallel gripper (8 cm stroke).
+type: gripper
+name: umi
+hands: {main: right}
+width: {min: 0.0, max: 0.08}
+pinch: {closed_m: 0.02, open_m: 0.085}
+frame: {T_world_src: null, camera_xyz: [0.0, 0.0, 0.5]}
+smoothing: {enabled: true, min_cutoff: 2.5, beta: 10.0}   # One Euro: higher beta = less lag when moving fast

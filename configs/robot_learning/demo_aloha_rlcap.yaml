@@ -1,0 +1,8 @@
+# An episode from `rlcap collect` (ALOHA HDF5) -> `rlcap aloha2vlab episode_0.hdf5 --out runs/ep0` -> robot-learning.
+# vlab does the forward kinematics from the 14-D state with its own configs/robots/aloha.yaml.
+defaults: [demo_real2sim.yaml]
+name: demo_aloha_rlcap
+nodes:
+  demo:
+    impl: data/generic_demo
+    params: {spec: runs/ep0/rig.yaml}

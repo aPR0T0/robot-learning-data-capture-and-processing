@@ -1,0 +1,11 @@
+# The ALOHA layout with mock arms and cameras: try the recorder (and run the tests) with no hardware.
+_base_: aloha.yaml
+image_size: [320, 240]
+arms:
+  left:  {leader: {type: mock, seed: 1}, follower: {type: mock, seed: 1}}
+  right: {leader: {type: mock, seed: 2}, follower: {type: mock, seed: 2}}
+cameras:
+  cam_high:        {type: mock, width: 320, height: 240}
+  cam_low:         {type: mock, width: 320, height: 240}
+  cam_left_wrist:  {type: mock, width: 320, height: 240}
+  cam_right_wrist: {type: mock, width: 320, height: 240}

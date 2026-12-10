@@ -1,0 +1,13 @@
+# Cartwheel Comic 4.6 (video -> body + hands motion) via Scenario's API. Needs SCENARIO_API_KEY,
+# SCENARIO_API_SECRET, SCENARIO_PROJECT_ID. A .glb from Cartwheel's web app is read directly (no API call).
+type: cartwheel
+comic_model: comic4.6        # retried as fallback_model when the API does not list it yet
+fallback_model: comic4
+model_id: model_cartwheel-video-to-motion
+base_url: https://api.cloud.scenario.com/v1
+hands: [left, right]
+frame_rate: 30
+num_people: 1
+up_axis: Y                   # glTF is Y-up; tracks come out Z-up metres
+extra_params: {}             # any other Scenario parameter (moveInPlace, keyframeCleaning, ...)
+name_map: {}                 # {right: {wrist: RightHand, index: [RightHandIndex1, ...]}} to override bone matching

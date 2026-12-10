@@ -1,0 +1,6 @@
+# A parametric hand doing pick-and-place: dry runs and tests without a camera or API key.
+type: synthetic
+frames: 150
+fps: 30
+hands: [right]
+noise_m: 0.0
