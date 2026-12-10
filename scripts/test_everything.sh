@@ -27,9 +27,9 @@ stage() {   # stage NAME CMD...
   echo "${RESULTS[-1]}"
 }
 
-# ------------------------------------------------------------------ 0. system libraries (OpenCV / MediaPipe need libGL)
-if ! ldconfig -p 2>/dev/null | grep -q libGL.so.1; then
-  stage apt_libgl bash -c "sudo -n apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgl1 libglib2.0-0"
+# ------------------------------------------------------------------ 0. system libraries (OpenCV needs libGL; MediaPipe Tasks needs libEGL/GLES)
+if ! { ldconfig -p 2>/dev/null | grep -q libGL.so.1 && ldconfig -p | grep -q libEGL.so.1; }; then
+  stage apt_gl_libs bash -c "sudo -n apt-get update -qq && sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgl1 libglib2.0-0 libegl1 libgles2"
 fi
 
 # ------------------------------------------------------------------ 1. core install + unit tests
