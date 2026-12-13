@@ -73,6 +73,16 @@ api.collect("aloha", n=10, seconds=20, out="data/cups", task="put the cup on the
 
 `nano-banana-3` resolves to `$RLCAP_NANOBANANA3_MODEL` if set. Otherwise it uses the newest Nano Banana id the code knows (`gemini-3-pro-image-preview`). Point it at a new model id with `model=<id>`, no code change needed.
 
+## Hand-visible pre-check
+
+Before tracking, check that a hand is visible at all. This uses a 2.5 M-param MobileNetV4 classifier that runs at
+about 45 FPS on a CPU. See [experiments/hand_presence](experiments/hand_presence/README.md).
+
+```python
+from detector import HandPresence  # experiments/hand_presence
+visible, p = HandPresence().is_hand(frame_rgb)
+```
+
 ## Tests on AWS
 
 ```bash
@@ -92,6 +102,7 @@ uv run --with boto3 scripts/aws_test.py   # throwaway c7i.large, tests + robot-l
 | [src/rlcap/export](src/rlcap/export/README.md) | vlab rig + `vlab-demo/2` bundle, LeRobot datasets |
 | [configs](configs/README.md) | `collect/`, `tracking/`, `retarget/`, `robot_learning/` |
 | [scripts](scripts/README.md) | AWS test runner, hand config generator |
+| [experiments/hand_presence](experiments/hand_presence/README.md) | hand-in-frame pre-check: MobileNetV4-Conv-Small checkpoint (97.6 % on first-person video, ~45 FPS on CPU) |
 | [tests](tests/README.md) | CPU test suite |
 
 ## References
