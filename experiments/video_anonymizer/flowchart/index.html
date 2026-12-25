@@ -1,0 +1,239 @@
+<!DOCTYPE html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Video anonymizer: how it works</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap"><style>/* shared with the flowcharts on the-blip.web.app/models */
+:root { --mono:"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; --bg:#fbf9f4; --panel:#fbf9f4; --ink:#18181b; --muted:#6b6b73; --line:#18181b; --line-soft:#d8d2c4; --bar:#ece7db; }
+* { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--mono); } button { font-family:var(--mono); } main { max-width:1260px; margin:0 auto; padding:34px; }
+h1 { font-size:34px; line-height:1.18; letter-spacing:-1px; max-width:30ch; margin:0; } .lede { color:var(--muted); line-height:1.75; max-width:84ch; margin:14px 0 0; font-size:15px; } .lede b { color:var(--ink); font-weight:500; }
+.wl { position:absolute; font-size:11px; color:var(--muted); background:var(--bg); padding:0 4px; white-space:nowrap; } .wlabels { position:absolute; inset:0; pointer-events:none; }
+html[data-theme="light"] {
+  --f-frozen:#e9eff8; --s-frozen:#3b6aa6;
+  --f-trained:#fbede2; --s-trained:#c25f22;
+  --f-classical:transparent; --s-classical:#8b8a85;
+  --f-sim:#e5f1e8; --s-sim:#3a8656;
+  --f-data:#ece8de; --s-data:#9d9a92;
+  --wire:#55544f;
+}
+html[data-theme="dark"] {
+  --f-frozen:#131c2a; --s-frozen:#79a4dd;
+  --f-trained:#2a1a10; --s-trained:#ea8f55;
+  --f-classical:transparent; --s-classical:#7d7c75;
+  --f-sim:#11241a; --s-sim:#63b384;
+  --f-data:#1b1b1d; --s-data:#66665f;
+  --wire:#a3a39c;
+}
+.k-frozen { --kf:var(--f-frozen); --ks:var(--s-frozen); }
+.k-trained { --kf:var(--f-trained); --ks:var(--s-trained); }
+.k-classical { --kf:var(--f-classical); --ks:var(--s-classical); }
+.k-sim { --kf:var(--f-sim); --ks:var(--s-sim); }
+.k-data { --kf:var(--f-data); --ks:var(--s-data); }
+
+.legend { display:flex; flex-wrap:wrap; gap:8px 20px; margin:24px 0 14px; font-size:12px; color:var(--muted); }
+.lg { display:inline-flex; align-items:center; gap:8px; }
+.lg i { width:22px; height:13px; background:var(--kf); border:1px solid var(--ks); }
+.lg i.k-classical { border-style:dashed; }
+
+/* ---------- the flow ---------- */
+.flow { position:relative; }
+.wires { position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
+.wires path { fill:none; stroke:var(--wire); stroke-width:1.25; }
+.wires .ah { fill:var(--wire); }
+.wlabels { position:absolute; inset:0; pointer-events:none; }
+.wl { position:absolute; font-size:11px; font-style:italic; color:var(--muted); white-space:nowrap; line-height:1; }
+.lane { position:relative; padding:18px 18px 18px 50px; border:1px solid var(--line-soft); }
+.lane + .lane { margin-top:36px; }
+.lane-h { position:absolute; left:0; top:0; bottom:0; width:32px; border-right:1px solid var(--line-soft); display:flex; align-items:center; justify-content:center; writing-mode:vertical-rl; transform:rotate(180deg); font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); white-space:nowrap; gap:8px; }
+.lane-h b { color:var(--ink); font-weight:600; }
+.lh-x { display:none; }
+.row { position:relative; z-index:1; display:grid; gap:14px 42px; align-items:start; }
+.r1 { grid-template-columns:minmax(0, 1fr); }
+.r5 { column-gap:26px; }
+.r6 { grid-template-columns:repeat(6, minmax(0, 1fr)); }
+.r5 { grid-template-columns:repeat(5, minmax(0, 1fr)); }
+.r4 { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+.r3 { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+.stk { display:grid; gap:14px; min-width:0; }
+
+/* ---------- a compressed box ---------- */
+.nd { position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:3px; width:100%; min-width:0; padding:9px 26px 9px 11px; background:var(--kf); border:1px solid var(--ks); border-radius:0; color:var(--ink); font:inherit; text-align:left; cursor:pointer; transition:box-shadow .15s ease; }
+.nd.k-classical { border-style:dashed; }
+.nd b { font-size:13px; font-weight:600; line-height:1.3; max-width:100%; }
+.nd-s { font-size:11.5px; color:var(--muted); line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+.nd-s.n { color:var(--ks); font-weight:600; font-variant-numeric:tabular-nums; }
+.nd::after { content:"+"; position:absolute; top:6px; right:8px; font-size:12px; line-height:1; color:var(--ks); }
+.nd:hover, .nd.on, .nd:focus-visible { box-shadow:0 0 0 2px var(--ks); outline:none; }
+.nd.on::after { content:"−"; }
+.nd sub, .nd sup, .pop sub, .pop sup, .wl sub, .tt-tab sub { font-size:72%; line-height:0; }
+
+/* ---------- the pop-up ---------- */
+.pop { position:absolute; z-index:60; pointer-events:none; width:min(500px, calc(100vw - 24px)); max-height:min(72vh, 600px); overflow:auto; padding:12px 14px 13px; background:var(--panel); border:1px solid var(--ks, var(--line)); box-shadow:0 12px 32px rgba(0, 0, 0, .16); font-size:12px; line-height:1.55; }
+html[data-theme="dark"] .pop { box-shadow:0 12px 32px rgba(0, 0, 0, .55); }
+.pop.pinned { pointer-events:auto; }
+.pop-pin { margin-top:1px; font-size:11px; color:var(--muted); font-style:italic; }
+.pop.pinned .pop-pin { display:none; }
+.pop-h { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.pop-h b { font-size:13.5px; font-weight:600; }
+.pop-k { flex:0 0 auto; font-size:10.5px; text-transform:uppercase; letter-spacing:.8px; color:var(--ks); white-space:nowrap; }
+.pop-p { margin-top:2px; color:var(--ks); font-weight:600; font-variant-numeric:tabular-nums; }
+.pop-io { margin:8px 0 0; display:grid; gap:3px; }
+.pop-io div { display:grid; grid-template-columns:48px minmax(0, 1fr); gap:8px; }
+.pop-io dt { color:var(--muted); }
+.pop-io dd { margin:0; }
+.pop-t { width:100%; border-collapse:collapse; margin-top:10px; }
+.pop-t th, .pop-t td { text-align:left; vertical-align:top; padding:5px 8px 5px 0; border-top:1px solid var(--line-soft); }
+.pop-t th { font-weight:600; white-space:nowrap; padding-right:12px; }
+.pop-t td.n { padding-right:0; text-align:right; white-space:nowrap; color:var(--ks); font-weight:600; font-variant-numeric:tabular-nums; }
+.pop-n { margin-top:8px; color:var(--muted); font-size:11.5px; }
+.pop-n + .pop-n { margin-top:4px; }
+.fig-note { margin-top:16px; font-size:12.5px; color:var(--muted); line-height:1.65; max-width:96ch; }
+
+</style></head><body><main>
+<h1>Hide the person. Keep the hands and the task.</h1><p class="lede">Faces, phones, payment QR codes, bank cards, phone numbers and number plates are hidden inside their own outline. <b>Hands, tools, coordinates and machine displays stay visible.</b></p>
+<div class="legend"><span class="lg"><i class="k-frozen"></i>ready-made model</span><span class="lg"><i class="k-trained"></i>trained here</span><span class="lg"><i class="k-classical"></i>rule, not learned</span><span class="lg"><i class="k-data"></i>data</span></div><div class="flow wired" id="flow" data-wires="[{&quot;f&quot;: &quot;m-vid&quot;, &quot;t&quot;: &quot;m-a&quot;, &quot;v&quot;: 1, &quot;x&quot;: &quot;t&quot;}, {&quot;f&quot;: &quot;m-vid&quot;, &quot;t&quot;: &quot;m-it&quot;, &quot;v&quot;: 1, &quot;x&quot;: &quot;t&quot;}, {&quot;f&quot;: &quot;m-vid&quot;, &quot;t&quot;: &quot;m-tx&quot;, &quot;v&quot;: 1, &quot;x&quot;: &quot;t&quot;}, {&quot;f&quot;: &quot;m-vid&quot;, &quot;t&quot;: &quot;m-pl&quot;, &quot;v&quot;: 1, &quot;x&quot;: &quot;t&quot;}, {&quot;f&quot;: &quot;m-b&quot;, &quot;t&quot;: &quot;m-fr&quot;, &quot;v&quot;: 1}, {&quot;f&quot;: &quot;m-it&quot;, &quot;t&quot;: &quot;m-ir&quot;, &quot;v&quot;: 1}, {&quot;f&quot;: &quot;m-tx&quot;, &quot;t&quot;: &quot;m-nr&quot;, &quot;v&quot;: 1}, {&quot;f&quot;: &quot;m-pl&quot;, &quot;t&quot;: &quot;m-pr&quot;, &quot;v&quot;: 1}, {&quot;f&quot;: &quot;m-tr&quot;, &quot;t&quot;: &quot;m-sam&quot;}, {&quot;f&quot;: &quot;m-sam&quot;, &quot;t&quot;: &quot;m-cut&quot;}, {&quot;f&quot;: &quot;m-cut&quot;, &quot;t&quot;: &quot;m-out&quot;}, {&quot;f&quot;: &quot;m-out&quot;, &quot;t&quot;: &quot;m-rev&quot;}, {&quot;f&quot;: &quot;m-fr&quot;, &quot;t&quot;: &quot;m-tr&quot;, &quot;v&quot;: 1, &quot;tf&quot;: 0.612}, {&quot;f&quot;: &quot;m-ir&quot;, &quot;t&quot;: &quot;m-tr&quot;, &quot;v&quot;: 1, &quot;tf&quot;: 0.612}, {&quot;f&quot;: &quot;m-nr&quot;, &quot;t&quot;: &quot;m-tr&quot;, &quot;v&quot;: 1, &quot;tf&quot;: 0.612}, {&quot;f&quot;: &quot;m-pr&quot;, &quot;t&quot;: &quot;m-tr&quot;, &quot;v&quot;: 1, &quot;tf&quot;: 0.612}]"><div class="lane"><div class="lane-h"><b>1</b> in</div><div class="row r1"><div class="stk"><button class="nd k-data" id="m-vid" type="button" data-pop="p-vid" aria-haspopup="dialog"><b>Video</b><span class="nd-s">keyframes or every frame</span></button></div></div></div><div class="lane"><div class="lane-h"><b>2</b> find</div><div class="row r4"><div class="stk"><button class="nd k-frozen" id="m-a" type="button" data-pop="p-a" aria-haspopup="dialog"><b>Person model A</b><span class="nd-s">face · head · hand · ear</span></button><button class="nd k-frozen" id="m-b" type="button" data-pop="p-b" aria-haspopup="dialog"><b>Person model B</b><span class="nd-s">second opinion</span></button></div><div class="stk"><button class="nd k-trained" id="m-it" type="button" data-pop="p-it" aria-haspopup="dialog"><b>Item detector</b><span class="nd-s">phone · payment QR · card</span></button></div><div class="stk"><button class="nd k-frozen" id="m-tx" type="button" data-pop="p-tx" aria-haspopup="dialog"><b>Text finder + reader</b><span class="nd-s">reads every long line</span></button></div><div class="stk"><button class="nd k-frozen" id="m-pl" type="button" data-pop="p-pl" aria-haspopup="dialog"><b>Plate finder</b><span class="nd-s">number plates</span></button></div></div></div><div class="lane"><div class="lane-h"><b>3</b> decide</div><div class="row r4"><div class="stk"><button class="nd k-classical" id="m-fr" type="button" data-pop="p-fr" aria-haspopup="dialog"><b>Is it really a face?</b><span class="nd-s">needs a head around it</span></button></div><div class="stk"><button class="nd k-classical" id="m-ir" type="button" data-pop="p-ir" aria-haspopup="dialog"><b>Is it really an item?</b><span class="nd-s">not a hand, not a display</span></button></div><div class="stk"><button class="nd k-classical" id="m-nr" type="button" data-pop="p-nr" aria-haspopup="dialog"><b>Is the number private?</b><span class="nd-s">coordinates stay visible</span></button></div><div class="stk"><button class="nd k-classical" id="m-pr" type="button" data-pop="p-pr" aria-haspopup="dialog"><b>Is it really a plate?</b><span class="nd-s">plate text, or a sure hit</span></button></div></div></div><div class="lane"><div class="lane-h"><b>4</b> hide</div><div class="row r5"><div class="stk"><button class="nd k-classical" id="m-tr" type="button" data-pop="p-tr" aria-haspopup="dialog"><b>Follow over time</b><span class="nd-s">fills short gaps</span></button></div><div class="stk"><button class="nd k-frozen" id="m-sam" type="button" data-pop="p-sam" aria-haspopup="dialog"><b>Exact outline</b><span class="nd-s">SAM 2.1, close up</span></button></div><div class="stk"><button class="nd k-classical" id="m-cut" type="button" data-pop="p-cut" aria-haspopup="dialog"><b>Cut hands out</b><span class="nd-s">hands stay visible</span></button></div><div class="stk"><button class="nd k-data" id="m-out" type="button" data-pop="p-out" aria-haspopup="dialog"><b>Clean video</b><span class="nd-s">same frames, tight blur</span></button></div><div class="stk"><button class="nd k-data" id="m-rev" type="button" data-pop="p-rev" aria-haspopup="dialog"><b>Review list</b><span class="nd-s">anything doubtful</span></button></div></div></div><svg class="wires" aria-hidden="true"></svg><div class="wlabels" aria-hidden="true"></div></div></main>
+<div class="pop" id="pop" role="dialog" aria-live="polite" hidden></div><template id="p-vid"><div class="pop-h"><b>Video</b><span class="pop-k k-data">data</span></div><dl class="pop-io"><div><dt>in</dt><dd>any mp4, one camera or two side by side</dd></div><div><dt>out</dt><dd>raw frames on the GPU</dd></div></dl><p class="pop-n">Decoded on the graphics card. Two-camera (stereo) video is split into left and right views.</p></template><template id="p-a"><div class="pop-h"><b>Person model A</b><span class="pop-k k-frozen">ready-made model</span></div><dl class="pop-io"><div><dt>in</dt><dd>full view, upside-down view, 6 zoomed tiles</dd></div><div><dt>out</dt><dd>faces, heads, hands, eye/nose/mouth</dd></div></dl><p class="pop-n">DEIMv2-X, 34 body parts (Apache-2.0). The zoomed tiles find small, distant faces.</p></template><template id="p-b"><div class="pop-h"><b>Person model B</b><span class="pop-k k-frozen">ready-made model</span></div><dl class="pop-io"><div><dt>in</dt><dd>full view, upside-down view</dd></div><div><dt>out</dt><dd>faces, heads, hands, eye/nose/mouth</dd></div></dl><p class="pop-n">DEIMv2-X, 49 body parts (Apache-2.0). A face missed by one model is usually found by the other.</p></template><template id="p-it"><div class="pop-h"><b>Item detector</b><span class="pop-k k-trained">trained here</span></div><dl class="pop-io"><div><dt>in</dt><dd>one view at 1280 × 800</dd></div><div><dt>out</dt><dd>phones, QR codes, bank cards</dd></div></dl><p class="pop-n">D-FINE-S (Apache-2.0), trained here on COCO phones plus made-up QR codes and cards pasted into frames. Fake machine displays, keypads and labels teach it what to leave alone.</p></template><template id="p-tx"><div class="pop-h"><b>Text finder + reader</b><span class="pop-k k-frozen">ready-made model</span></div><dl class="pop-io"><div><dt>in</dt><dd>whole view and full-resolution tiles</dd></div><div><dt>out</dt><dd>the characters in each line</dd></div></dl><p class="pop-n">PP-OCRv5 (Apache-2.0). Each line is read the right way up and upside down.</p></template><template id="p-pl"><div class="pop-h"><b>Plate finder</b><span class="pop-k k-frozen">ready-made model</span></div><dl class="pop-io"><div><dt>in</dt><dd>two square crops per view</dd></div><div><dt>out</dt><dd>possible plates</dd></div></dl><p class="pop-n">YOLOv9-t plate detector. Its hits are checked by the reader, because phones, zips and displays look like plates to it.</p></template><template id="p-fr"><div class="pop-h"><b>Is it really a face?</b><span class="pop-k k-classical">rule, not learned</span></div><dl class="pop-io"><div><dt>in</dt><dd>face, head and hand boxes</dd></div><div><dt>out</dt><dd>faces to hide</dd></div></dl><p class="pop-n">A face needs head evidence: this drops fists, bowls and shoes. A weak face with a clear head still counts, so faces in shadow or glare are kept.</p></template><template id="p-ir"><div class="pop-h"><b>Is it really an item?</b><span class="pop-k k-classical">rule, not learned</span></div><dl class="pop-io"><div><dt>in</dt><dd>item boxes, hands, text</dd></div><div><dt>out</dt><dd>items to hide</dd></div></dl><p class="pop-n">An item that is really a hand, or that shows coordinates or readings, is left visible. So is a very large &quot;phone&quot; unless the model is almost certain: that is usually a laptop.</p></template><template id="p-nr"><div class="pop-h"><b>Is the number private?</b><span class="pop-k k-classical">rule, not learned</span></div><dl class="pop-io"><div><dt>in</dt><dd>the text that was read</dd></div><div><dt>out</dt><dd>hide · keep · ask</dd></div></dl><p class="pop-n">Phone numbers and card numbers are hidden. Coordinates, weights, speeds and sizes stay readable, because robots can learn from them.</p></template><template id="p-pr"><div class="pop-h"><b>Is it really a plate?</b><span class="pop-k k-classical">rule, not learned</span></div><dl class="pop-io"><div><dt>in</dt><dd>possible plates and their text</dd></div><div><dt>out</dt><dd>plates to hide</dd></div></dl><p class="pop-n">Kept only if letters and digits are read in it, or if it is a sure, plate-shaped hit that is too blurred to read.</p></template><template id="p-tr"><div class="pop-h"><b>Follow over time</b><span class="pop-k k-classical">rule, not learned</span></div><dl class="pop-io"><div><dt>in</dt><dd>hits on every Nth frame</dd></div><div><dt>out</dt><dd>one path per object</dd></div></dl><p class="pop-n">Objects are linked between frames and moved with the camera. A face stays covered while its head is still in view.</p></template><template id="p-sam"><div class="pop-h"><b>Exact outline</b><span class="pop-k k-frozen">ready-made model</span></div><dl class="pop-io"><div><dt>in</dt><dd>a zoomed crop around each object</dd></div><div><dt>out</dt><dd>outline of the item and of each hand</dd></div></dl><p class="pop-n">SAM 2.1 tiny (Apache-2.0). Run only where a hand is near, or for phones, QR codes and cards.</p></template><template id="p-cut"><div class="pop-h"><b>Cut hands out</b><span class="pop-k k-classical">rule, not learned</span></div><dl class="pop-io"><div><dt>in</dt><dd>outlines of objects and hands</dd></div><div><dt>out</dt><dd>the final mask</dd></div></dl><p class="pop-n">Whatever is being hidden, the pixels of a hand are taken out of the mask. An ear can look like a hand, so a tiny hand inside a face is not believed.</p></template><template id="p-out"><div class="pop-h"><b>Clean video</b><span class="pop-k k-data">data</span></div><dl class="pop-io"><div><dt>in</dt><dd>mask and frames</dd></div><div><dt>out</dt><dd>mp4 with the same number of frames</dd></div></dl><p class="pop-n">The hidden areas are replaced by coarse, averaged blocks, then encoded on the graphics card.</p></template><template id="p-rev"><div class="pop-h"><b>Review list</b><span class="pop-k k-data">data</span></div><dl class="pop-io"><div><dt>in</dt><dd>uncertain hits from every step</dd></div><div><dt>out</dt><dd>time, place and reason for each</dd></div></dl><p class="pop-n">A clip with entries is marked NEEDS REVIEW and should not be released before a person has looked.</p></template><script>/* Flowcharts shared by ./models and the home page: arrows routed between the boxes, and the pop-ups. No dependencies. */
+(function () {
+  "use strict";
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
+  if (!$("#pop")) return;
+
+  /* ---------- arrows: routed from the boxes' real positions, so they follow any layout ----------
+     data-wires: [{f, t, ff, tf, r: auto|lane-l|lane-r, nr (route when narrow), v (vertical first), lx, yb (element id),
+     dy, x: "t", lab}] */
+  var NS = "http://www.w3.org/2000/svg";
+  function box(el, base) {
+    var a = el.getBoundingClientRect();
+    return { l: a.left - base.left, t: a.top - base.top, r: a.right - base.left, b: a.bottom - base.top,
+             w: a.width, h: a.height, cx: a.left - base.left + a.width / 2, cy: a.top - base.top + a.height / 2 };
+  }
+  function auto(F, T, w, B) {
+    var ff = w.ff == null ? 0.5 : w.ff, tf = w.tf == null ? 0.5 : w.tf, o0, o1, x, y, x0, x1, ym;
+    if (!w.v && (T.l >= F.r - 1 || T.r <= F.l + 1)) {             // beside: horizontal, or h-v-h elbow
+      var right = T.l >= F.r - 1, xa = right ? F.r : F.l, xb = right ? T.l : T.r;
+      o0 = Math.max(F.t, T.t); o1 = Math.min(F.b, T.b);
+      if (o1 - o0 > 10) { y = Math.min(Math.max(F.cy, o0 + 6), o1 - 6); return [[xa, y], [xb, y]]; }
+      x = (xa + xb) / 2;
+      return [[xa, F.cy], [x, F.cy], [x, T.cy], [xb, T.cy]];
+    }
+    var down = T.t >= F.b - 1;                                      // below / above: vertical, or v-h-v elbow
+    x0 = w.x === "t" ? T.cx : F.l + ff * F.w;
+    var ya = down ? F.b : F.t, yb = down ? T.t : T.b;
+    if (x0 >= T.l + 6 && x0 <= T.r - 6) return [[x0, ya], [x0, yb]];
+    x1 = T.l + tf * T.w;
+    ym = w.yb && B[w.yb] ? B[w.yb].b + (w.dy || 0) : (ya + yb) / 2 + (w.dy || 0);
+    return [[x0, ya], [x0, ym], [x1, ym], [x1, yb]];
+  }
+  function laneL(F, T, w) {
+    var x = w.lx == null ? 6 : w.lx, x1 = T.l + (w.tf == null ? 0.3 : w.tf) * T.w;  // out of F's left side, down the margin
+    return [[F.l, F.cy], [x, F.cy], [x, T.t - 6], [x1, T.t - 6], [x1, T.t]];
+  }
+  function laneR(F, T, w, W) {
+    var x = Math.min(Math.max(F.r, T.r) + (w.lx == null ? 14 : w.lx), W - 3);
+    return [[F.r, F.cy], [x, F.cy], [x, T.cy], [T.r, T.cy]];
+  }
+  function dropR(F, T, w, B) {
+    var x0 = F.l + (w.ff == null ? 0.5 : w.ff) * F.w;
+    var ym = w.yb && B[w.yb] ? B[w.yb].b + (w.dy || 0) : (F.b + T.t) / 2 + (w.dy || 0);
+    var xr = T.r + (w.dx == null ? 18 : w.dx);
+    return [[x0, F.b], [x0, ym], [xr, ym], [xr, T.cy], [T.r, T.cy]];
+  }
+  function draw(el) {
+    var svg = $(":scope > svg.wires", el), labs = $(":scope > .wlabels", el);
+    if (!svg) return;
+    var base = el.getBoundingClientRect(), W = el.clientWidth, narrow = W < 760;
+    var wires = JSON.parse(el.getAttribute("data-wires") || "[]");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + el.clientHeight);
+    svg.innerHTML = '<defs><marker id="ah-' + (el.id || "w") + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" ' +
+      'markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0 0 L10 5 L0 10 z"/></marker></defs>';
+    labs.innerHTML = "";
+    var B = {};
+    wires.forEach(function (w) { if (w.yb) { var e = document.getElementById("m-" + w.yb); if (e) B[w.yb] = box(e, base); } });
+    wires.forEach(function (w) {
+      var fe = document.getElementById(w.f), te = document.getElementById(w.t);
+      if (!fe || !te || !fe.offsetParent || !te.offsetParent) return;
+      var F = box(fe, base), T = box(te, base), r = narrow && w.nr ? w.nr : (w.r || "auto");
+      var pts = r === "lane-l" ? laneL(F, T, w) : r === "lane-r" ? laneR(F, T, w, W) : r === "drop-r" ? dropR(F, T, w, B) : auto(F, T, w, B);
+      var d = "M " + pts.map(function (p) { return p[0].toFixed(1) + " " + p[1].toFixed(1); }).join(" L ");
+      var path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("marker-end", "url(#ah-" + (el.id || "w") + ")");
+      svg.appendChild(path);
+      if (w.lab) {                                                     // label on the longest segment
+        var best = 0, bi = 0;
+        for (var i = 0; i < pts.length - 1; i++) {
+          var len = Math.abs(pts[i + 1][0] - pts[i][0]) + Math.abs(pts[i + 1][1] - pts[i][1]);
+          if (len > best) { best = len; bi = i; }
+        }
+        var a = pts[bi], b = pts[bi + 1], s = document.createElement("span");
+        s.className = "wl"; s.innerHTML = w.lab;
+        if (Math.abs(a[1] - b[1]) < 1) { s.style.left = (a[0] + b[0]) / 2 + "px"; s.style.top = a[1] - 5 + "px"; s.style.transform = "translate(-50%, -100%)"; }
+        else { s.style.left = a[0] + 7 + "px"; s.style.top = (a[1] + b[1]) / 2 + "px"; s.style.transform = "translateY(-50%)"; }
+        labs.appendChild(s);
+      }
+    });
+  }
+  var flows = $$(".wired");
+  function drawAll() { flows.forEach(draw); }
+  var raf = 0;
+  function soon() { cancelAnimationFrame(raf); raf = requestAnimationFrame(drawAll); }
+  flows.forEach(function (f, i) { if (!f.id) f.id = "flow" + i; });
+  if ("ResizeObserver" in window) flows.forEach(function (f) { new ResizeObserver(soon).observe(f); });
+  window.addEventListener("resize", soon);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
+  window.addEventListener("load", soon);
+  soon();
+
+  /* ---------- pop-ups: hover (or focus) shows a box's structure; click / tap pins it; Esc or outside closes ----------
+     a hover pop-up lets the mouse through to the boxes under it; a pinned one can be scrolled and selected */
+  var pop = $("#pop"), cur = null, pinned = false, hideT = 0;
+  function kindOf(nd) { var m = /\bk-(\w+)/.exec(nd.className); return m ? m[1] : "data"; }
+  function place(nd) {
+    var r = nd.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight, vw = document.documentElement.clientWidth;
+    var below = r.bottom + 10 + ph <= window.innerHeight || r.top - 10 - ph < 0;
+    var top = below ? r.bottom + 10 : r.top - 10 - ph;
+    var left = Math.min(Math.max(r.left, 12), vw - pw - 12);
+    pop.style.top = top + window.scrollY + "px";
+    pop.style.left = left + window.scrollX + "px";
+  }
+  function open(nd) {
+    clearTimeout(hideT);
+    if (cur === nd && !pop.hidden) return;
+    if (cur) cur.classList.remove("on");
+    var tpl = document.getElementById(nd.getAttribute("data-pop"));
+    if (!tpl) return;
+    pop.className = "pop k-" + kindOf(nd) + (pinned ? " pinned" : "");
+    pop.innerHTML = "";
+    pop.appendChild(tpl.content.cloneNode(true));
+    var hint = document.createElement("p"); hint.className = "pop-pin";
+    hint.textContent = "click the box to keep this open";
+    if (matchMedia("(hover: hover)").matches) pop.insertBefore(hint, pop.children[1] || null);
+    pop.hidden = false;
+    cur = nd; nd.classList.add("on"); nd.setAttribute("aria-expanded", "true");
+    place(nd);
+  }
+  function close() {
+    pop.hidden = true; pinned = false; pop.classList.remove("pinned");
+    if (cur) { cur.classList.remove("on"); cur.setAttribute("aria-expanded", "false"); }
+    cur = null;
+  }
+  function later() { clearTimeout(hideT); if (!pinned) hideT = setTimeout(close, 180); }
+  $$(".nd").forEach(function (nd) {
+    nd.setAttribute("aria-expanded", "false");
+    nd.addEventListener("mouseenter", function () { if (!pinned) open(nd); });
+    nd.addEventListener("mouseleave", later);
+    nd.addEventListener("focus", function () { if (!pinned) open(nd); });
+    nd.addEventListener("blur", later);
+    nd.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (cur === nd && pinned) { close(); return; }
+      open(nd); pinned = true; pop.classList.add("pinned");
+    });
+  });
+  pop.addEventListener("mouseenter", function () { clearTimeout(hideT); });
+  pop.addEventListener("mouseleave", later);
+  pop.addEventListener("click", function (e) { e.stopPropagation(); });
+  document.addEventListener("click", function () { if (!pop.hidden) close(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) { var c = cur; close(); if (c) c.focus(); } });
+  window.addEventListener("resize", function () { if (cur && !pop.hidden) place(cur); });
+  window.addEventListener("scroll", function () { if (!pop.hidden && !pinned) close(); }, { passive: true });
+
+})();
+</script></body></html>

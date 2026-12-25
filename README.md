@@ -103,6 +103,7 @@ uv run --with boto3 scripts/aws_test.py   # throwaway c7i.large, tests + robot-l
 | [configs](configs/README.md) | `collect/`, `tracking/`, `retarget/`, `robot_learning/` |
 | [scripts](scripts/README.md) | AWS test runner, hand config generator |
 | [experiments/hand_presence](experiments/hand_presence/README.md) | hand-in-frame pre-check: MobileNetV4-Conv-Small checkpoint (97.6 % on first-person video, ~45 FPS on CPU) |
+| [experiments/video_anonymizer](experiments/video_anonymizer/README.md) | hides faces, phones, QR codes, cards, phone numbers and plates; hands and machine displays stay visible ([flowchart](experiments/video_anonymizer/flowchart/flowchart.png)) |
 | [tests](tests/README.md) | CPU test suite |
 
 ## References

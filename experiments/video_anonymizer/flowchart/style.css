@@ -1,0 +1,86 @@
+/* shared with the flowcharts on the-blip.web.app/models */
+:root { --mono:"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace; --bg:#fbf9f4; --panel:#fbf9f4; --ink:#18181b; --muted:#6b6b73; --line:#18181b; --line-soft:#d8d2c4; --bar:#ece7db; }
+* { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font-family:var(--mono); } button { font-family:var(--mono); } main { max-width:1260px; margin:0 auto; padding:34px; }
+h1 { font-size:34px; line-height:1.18; letter-spacing:-1px; max-width:30ch; margin:0; } .lede { color:var(--muted); line-height:1.75; max-width:84ch; margin:14px 0 0; font-size:15px; } .lede b { color:var(--ink); font-weight:500; }
+.wl { position:absolute; font-size:11px; color:var(--muted); background:var(--bg); padding:0 4px; white-space:nowrap; } .wlabels { position:absolute; inset:0; pointer-events:none; }
+html[data-theme="light"] {
+  --f-frozen:#e9eff8; --s-frozen:#3b6aa6;
+  --f-trained:#fbede2; --s-trained:#c25f22;
+  --f-classical:transparent; --s-classical:#8b8a85;
+  --f-sim:#e5f1e8; --s-sim:#3a8656;
+  --f-data:#ece8de; --s-data:#9d9a92;
+  --wire:#55544f;
+}
+html[data-theme="dark"] {
+  --f-frozen:#131c2a; --s-frozen:#79a4dd;
+  --f-trained:#2a1a10; --s-trained:#ea8f55;
+  --f-classical:transparent; --s-classical:#7d7c75;
+  --f-sim:#11241a; --s-sim:#63b384;
+  --f-data:#1b1b1d; --s-data:#66665f;
+  --wire:#a3a39c;
+}
+.k-frozen { --kf:var(--f-frozen); --ks:var(--s-frozen); }
+.k-trained { --kf:var(--f-trained); --ks:var(--s-trained); }
+.k-classical { --kf:var(--f-classical); --ks:var(--s-classical); }
+.k-sim { --kf:var(--f-sim); --ks:var(--s-sim); }
+.k-data { --kf:var(--f-data); --ks:var(--s-data); }
+
+.legend { display:flex; flex-wrap:wrap; gap:8px 20px; margin:24px 0 14px; font-size:12px; color:var(--muted); }
+.lg { display:inline-flex; align-items:center; gap:8px; }
+.lg i { width:22px; height:13px; background:var(--kf); border:1px solid var(--ks); }
+.lg i.k-classical { border-style:dashed; }
+
+/* ---------- the flow ---------- */
+.flow { position:relative; }
+.wires { position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
+.wires path { fill:none; stroke:var(--wire); stroke-width:1.25; }
+.wires .ah { fill:var(--wire); }
+.wlabels { position:absolute; inset:0; pointer-events:none; }
+.wl { position:absolute; font-size:11px; font-style:italic; color:var(--muted); white-space:nowrap; line-height:1; }
+.lane { position:relative; padding:18px 18px 18px 50px; border:1px solid var(--line-soft); }
+.lane + .lane { margin-top:36px; }
+.lane-h { position:absolute; left:0; top:0; bottom:0; width:32px; border-right:1px solid var(--line-soft); display:flex; align-items:center; justify-content:center; writing-mode:vertical-rl; transform:rotate(180deg); font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--muted); white-space:nowrap; gap:8px; }
+.lane-h b { color:var(--ink); font-weight:600; }
+.lh-x { display:none; }
+.row { position:relative; z-index:1; display:grid; gap:14px 42px; align-items:start; }
+.r1 { grid-template-columns:minmax(0, 1fr); }
+.r5 { column-gap:26px; }
+.r6 { grid-template-columns:repeat(6, minmax(0, 1fr)); }
+.r5 { grid-template-columns:repeat(5, minmax(0, 1fr)); }
+.r4 { grid-template-columns:repeat(4, minmax(0, 1fr)); }
+.r3 { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+.stk { display:grid; gap:14px; min-width:0; }
+
+/* ---------- a compressed box ---------- */
+.nd { position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:3px; width:100%; min-width:0; padding:9px 26px 9px 11px; background:var(--kf); border:1px solid var(--ks); border-radius:0; color:var(--ink); font:inherit; text-align:left; cursor:pointer; transition:box-shadow .15s ease; }
+.nd.k-classical { border-style:dashed; }
+.nd b { font-size:13px; font-weight:600; line-height:1.3; max-width:100%; }
+.nd-s { font-size:11.5px; color:var(--muted); line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+.nd-s.n { color:var(--ks); font-weight:600; font-variant-numeric:tabular-nums; }
+.nd::after { content:"+"; position:absolute; top:6px; right:8px; font-size:12px; line-height:1; color:var(--ks); }
+.nd:hover, .nd.on, .nd:focus-visible { box-shadow:0 0 0 2px var(--ks); outline:none; }
+.nd.on::after { content:"−"; }
+.nd sub, .nd sup, .pop sub, .pop sup, .wl sub, .tt-tab sub { font-size:72%; line-height:0; }
+
+/* ---------- the pop-up ---------- */
+.pop { position:absolute; z-index:60; pointer-events:none; width:min(500px, calc(100vw - 24px)); max-height:min(72vh, 600px); overflow:auto; padding:12px 14px 13px; background:var(--panel); border:1px solid var(--ks, var(--line)); box-shadow:0 12px 32px rgba(0, 0, 0, .16); font-size:12px; line-height:1.55; }
+html[data-theme="dark"] .pop { box-shadow:0 12px 32px rgba(0, 0, 0, .55); }
+.pop.pinned { pointer-events:auto; }
+.pop-pin { margin-top:1px; font-size:11px; color:var(--muted); font-style:italic; }
+.pop.pinned .pop-pin { display:none; }
+.pop-h { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.pop-h b { font-size:13.5px; font-weight:600; }
+.pop-k { flex:0 0 auto; font-size:10.5px; text-transform:uppercase; letter-spacing:.8px; color:var(--ks); white-space:nowrap; }
+.pop-p { margin-top:2px; color:var(--ks); font-weight:600; font-variant-numeric:tabular-nums; }
+.pop-io { margin:8px 0 0; display:grid; gap:3px; }
+.pop-io div { display:grid; grid-template-columns:48px minmax(0, 1fr); gap:8px; }
+.pop-io dt { color:var(--muted); }
+.pop-io dd { margin:0; }
+.pop-t { width:100%; border-collapse:collapse; margin-top:10px; }
+.pop-t th, .pop-t td { text-align:left; vertical-align:top; padding:5px 8px 5px 0; border-top:1px solid var(--line-soft); }
+.pop-t th { font-weight:600; white-space:nowrap; padding-right:12px; }
+.pop-t td.n { padding-right:0; text-align:right; white-space:nowrap; color:var(--ks); font-weight:600; font-variant-numeric:tabular-nums; }
+.pop-n { margin-top:8px; color:var(--muted); font-size:11.5px; }
+.pop-n + .pop-n { margin-top:4px; }
+.fig-note { margin-top:16px; font-size:12.5px; color:var(--muted); line-height:1.65; max-width:96ch; }
+
