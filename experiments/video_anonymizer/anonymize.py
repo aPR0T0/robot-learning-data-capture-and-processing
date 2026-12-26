@@ -210,6 +210,7 @@ class Engine:
 
 
 def worker(rank, gpu, a, meta, q, res, ready, go, end):
+    import ctypes, signal; ctypes.CDLL(None).prctl(1, signal.SIGKILL)       # stop with the main program, also when that is killed
     import torch, PyNvVideoCodec as nvc, mp4
     torch.set_grad_enabled(False); torch.backends.cudnn.benchmark = True
     dev = torch.device("cuda", gpu); torch.cuda.set_device(dev)
@@ -287,7 +288,7 @@ def worker(rank, gpu, a, meta, q, res, ready, go, end):
     while (x := todo.get()) is not None:
         i, b, cnt, n, first, last = x; at = 0 if first else at
         if n:
-            if a.mode == "precise": eng.review = []
+            if a.mode == "precise": eng.review = []; eng.fresh = first          # a new piece knows nothing of the one before
             eng(b[:cnt], n); torch.cuda.synchronize()                      # changes the frames in place
             for z in getattr(eng, "review", []): notes.append(dict(z, piece=i, frame=z["frame"] + at))
         at += n

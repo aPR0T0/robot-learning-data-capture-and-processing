@@ -16,6 +16,7 @@ get models/read_en.onnx $hf/en_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.o
 get models/read_en.yml $hf/en_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml & P+=($!)
 get models/plate_t640.onnx https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-640-license-plates-end2end.onnx & P+=($!)
 .venv/bin/python -c "from huggingface_hub import snapshot_download as s; s('facebook/sam2.1-hiera-tiny', allow_patterns=['*.json', '*.safetensors'])" >/dev/null & P+=($!)
+.venv/bin/python -c "from huggingface_hub import snapshot_download as s; s('google/owlv2-base-patch16-ensemble', allow_patterns=['*.json', '*.safetensors'])" >/dev/null & P+=($!)
 if [ "${WIDE:-0}" = 1 ]; then      # only for the older, coarser --mode wide
   get models/yunet.onnx https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx & P+=($!)
   (D=$(mktemp -d); curl -fsSL --retry 3 https://download.openmmlab.com/mmpose/v1/projects/rtmo/onnx_sdk/rtmo-m_16xb16-600e_body7-640x640-39e78cc4_20231211.zip -o "$D/r.zip" && python3 -m zipfile -e "$D/r.zip" "$D/x" && cp "$(find "$D/x" -name '*.onnx' | head -1)" models/rtmo-m.onnx) & P+=($!)

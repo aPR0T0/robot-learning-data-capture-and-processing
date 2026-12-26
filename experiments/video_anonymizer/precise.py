@@ -67,6 +67,25 @@ class Items:                                   # our D-FINE-S: phone, QR code, b
         return torch.cat(out)
 
 
+class Second:
+    """Second opinion on phones and cards: OWLv2 (Apache-2.0) scores every spot against words, so a real card or a close-up phone counts even
+    where it looks unlike the training pictures, and a laptop or monitor is told apart from a phone."""
+    WORDS = ["a smartphone", "a bank card", "a QR code", "a laptop", "a computer monitor", "a sheet of paper", "a hand", "a watch", "a wallet", "a machine control panel"]
+    def __init__(self, dev, size=960):
+        from transformers import AutoTokenizer, Owlv2ForObjectDetection
+        n = "google/owlv2-base-patch16-ensemble"; self.m = Owlv2ForObjectDetection.from_pretrained(n).to(dev).eval(); self.size = size
+        q = AutoTokenizer.from_pretrained(n)(self.WORDS, padding="max_length", max_length=16, return_tensors="pt"); self.q = [q["input_ids"].to(dev), q["attention_mask"].to(dev)]
+        self.mean = torch.tensor([.48145466, .4578275, .40821073], device=dev).view(1, 3, 1, 1); self.std = torch.tensor([.26862954, .26130258, .27577711], device=dev).view(1, 3, 1, 1)
+
+    def __call__(self, x, thr=.2):             # x (B,3,H,W) 0..1 -> (M,7): image, 0 phone / 2 card, box in pixels, score; only where that word fits (nearly) best
+        B, _, H, W = x.shape; L = max(H, W); s = self.size; h, w = round(H * s / L), round(W * s / L); y = x.new_full((B, 3, s, s), .5); y[:, :, :h, :w] = F.interpolate(x.float(), (h, w), mode="bilinear", antialias=True).to(x.dtype); out = []
+        for k, p in enumerate(y.split(4)):
+            with torch.autocast("cuda", dtype=torch.bfloat16): o = self.m(pixel_values=(p.float() - self.mean) / self.std, input_ids=self.q[0].repeat(len(p), 1), attention_mask=self.q[1].repeat(len(p), 1))
+            q = o.logits.float().sigmoid(); c, i = q[..., :2].max(-1); f, j = ((c > thr) & (c > .85 * q.amax(-1))).nonzero(as_tuple=True); b = o.pred_boxes.float()[f, j] * L; z = torch.cat([b[:, :2] - b[:, 2:] / 2, b[:, :2] + b[:, 2:] / 2], 1)
+            z = torch.minimum(z.clamp_min(0), z.new_tensor([W, H, W, H])); out.append(torch.cat([f[:, None].float() + 4 * k, i[f, j][:, None].float() * 2, z, c[f, j][:, None]], 1))
+        return torch.cat(out)
+
+
 class Sam:                                     # SAM 2.1 tiny (Apache-2.0) on square crops: box -> mask
     def __init__(self, dev, size=512):
         from transformers import Sam2Config, Sam2Model
@@ -123,7 +142,7 @@ class Engine:
         self.a, self.h, self.w, self.dev = a, h, w, dev; self.V = 2 if w / h > 2.4 else 1; self.vw = w // self.V; m = Path(a.models)
         self.every = 1 if a.stills else (a.every or 6); self.full = a.full_range; torch.cuda.set_device(dev)
         self.A = Whole(m / "whole34x.onnx", dev, 16, 26, True); self.B = Whole(m / "whole49x.onnx", dev, 16, 32, False)
-        self.items = Items(m / "items", dev); self.sam = Sam(dev); self.plate = D.Plates(m / a.plate_model, dev, .35)
+        self.items = Items(m / "items", dev); self.sam = Sam(dev); self.second = Second(dev); self.plate = D.Plates(m / a.plate_model, dev, .35)
         self.tsize = (736, 1280) if self.vw >= h else (1280, 736); self.text = D.Text(m / a.text_model, dev, self.tsize, .3); self.read = Reader(m, dev)
         self.review = []; self.stats = {}
 
@@ -160,6 +179,12 @@ class Engine:
             for i, (ty, tx) in enumerate(tiles):
                 k = g == i + 2; e = r[:, 2:6]; cut |= k & (((e[:, 0] < .01) & (tx > 0)) | ((e[:, 1] < .01) & (ty > 0)) | ((e[:, 2] > .99) & (tx + tw < W)) | ((e[:, 3] > .99) & (ty + th < H)))
             keep = ~cut & ((g < 2) | (r[:, 6] > .35)); out.append(torch.cat([f[:, None], r[:, 1:2], b, r[:, 6:7]], 1)[keep])
+        # blown-out picture: skin and features only show in a darkened copy
+        br = ((s.float().mean(1) > .93).float().mean((1, 2)) > .25).nonzero()[:, 0]
+        if len(br):
+            d = s[br].float() ** 4; d = d.to(s.dtype); sc = d.new_tensor([W, H, W, H]).float()
+            for net in (self.A, self.B):
+                r = net(torch.cat([d, d.rot90(2, (2, 3))]), .08); f = r[:, 0].long(); t = f >= len(br); b = r[:, 2:6].clone(); b[t] = 1 - b[t][:, [2, 3, 0, 1]]; out.append(torch.cat([br[f % len(br)][:, None].to(b), r[:, 1:2], b * sc, r[:, 6:7]], 1))
         return torch.cat(out)
 
     def plates(self, x, pl):
@@ -220,6 +245,7 @@ class Engine:
             by = [j for j in read if j != i and lines[j][0] == lines[i][0] and np.linalg.norm(lines[j][1].mean(0) - lines[i][1].mean(0)) < 6 * np.linalg.norm(lines[i][1][3] - lines[i][1][0])]      # coordinates next to it: a display
             if verdict != "hide" and i not in read and not by and np.linalg.norm(lines[i][1][3] - lines[i][1][0]) < 38 and any(b > .55 and small_number(a) for a, b in (r[i], r[i + n])): verdict = "hide"; sc = 1
             if verdict is None and i in read: out.append((lines[i][0], "reading", q[i].cpu().numpy(), tx))
+            if verdict is None and i not in read and not by and max(s1, s2) > .4 and max(sum(z.isdigit() for z in t1), sum(z.isdigit() for z in t2)) >= 4: out.append((lines[i][0], "weak", q[i].cpu().numpy(), tx))      # only follows a known number further
             if verdict: out.append((lines[i][0], verdict if sc > .7 or verdict == "review" else "review", q[i].cpu().numpy(), tx))
         # a card number read as 3-4 short groups in one row
         grp = [(lines[i][0], q[i].cpu().numpy()) for i in range(n) if any(re.fullmatch(r"\d{4}", a.strip()) and b > .8 for a, b in (r[i], r[i + n]))]
@@ -239,18 +265,33 @@ class Engine:
     def masks(self, nv12, n):
         T = nv12.shape[0]; N = self.every; idx = list(range(0, T, N)); MH, MW = self.h // self.MASK, self.vw // self.MASK
         if idx[-1] != T - 1: idx.append(T - 1)
-        views = []
+        views = []; self.prev, self.last = ({} if self.a.stills or getattr(self, 'fresh', True) else getattr(self, 'last', {})), {}
         for v in range(self.V):
             M = torch.zeros(n, MH, MW, device=self.dev, dtype=torch.bool); cam = self.path(nv12[:, :self.h, v * self.vw:(v + 1) * self.vw]) if T > 1 and not self.a.stills else torch.zeros(T, 2, device=self.dev)
-            tr, hands = self.tracks(nv12, idx, v, cam); self.free = []; self.draw(nv12, n, idx, v, cam, tr, hands, M)
-            for f, y0, y1, x0, x1, m in self.free: M[f, y0:y1, x0:x1] &= ~m      # a hand stays visible whatever object covers it
+            self.step = N; before = len(self.review); tr, hands = self.tracks(nv12, idx, v, cam); ix = idx
+            if N > 2 and not self.a.stills and self.busy(tr, idx, cam):       # someone hurries past: look again on every 2nd frame
+                del self.review[before:]; self.step = 2; ix = sorted({*range(0, T, 2), T - 1}); tr, hands = self.tracks(nv12, ix, v, cam); self.stats["again"] = self.stats.get("again", 0) + 1
+            self.free = []; self.faces = []; self.draw(nv12, n, ix, v, cam, tr, hands, M)
+            for f, y0, y1, x0, x1, m in self.free: M[f, y0:y1, x0:x1] &= ~m      # a hand stays visible whatever object covers it...
+            for f, y0, y1, x0, x1, m in self.faces: M[f, y0:y1, x0:x1] |= m      # ...but only the look at a face itself may take a hand out of that face
             views.append(M)
         return torch.cat(views, 2)[:, None].half()
 
+    def busy(self, tracks, idx, cam):
+        """True when an object moves a third of its size or more between two looks, or a clear one appears or vanishes in between."""
+        for t in tracks:
+            ks = sorted(t.b); size = lambda b: float((b[2:] - b[:2]).max())
+            if max(t.s.values()) < .4 or size(t.b[ks[-1]]) < 20: continue
+            if any(t.s[k] > .45 and 0 < j < len(idx) - 1 for k, j in ((ks[0], ks[0]), (ks[-1], ks[-1]))): return True
+            for a, b in zip(ks, ks[1:]):
+                d = (t.b[b][:2] + t.b[b][2:] - t.b[a][:2] - t.b[a][2:]) / 2 - (cam[idx[b]] - cam[idx[a]])
+                if float(d.abs().max()) > .33 * size(t.b[a]): return True
+        return False
+
     def tracks(self, nv12, idx, v, cam):
-        a = self.a; K = len(idx); H, W = self.h, self.vw; per = [[] for _ in range(K)]; hands = [None] * K; tops = [None] * K; lim = torch.tensor([0, 0, W, H], device=self.dev).float()
+        a = self.a; K = len(idx); H, W = self.h, self.vw; per = [[] for _ in range(K)]; self.weak_np = [[] for _ in range(K)]; hands = [None] * K; tops = [None] * K; lim = torch.tensor([0, 0, W, H], device=self.dev).float()
         for i in range(0, K, 8):
-            x = self.rgb(nv12, idx[i:i + 8], v); p = self.people(x); it = self.items(self.size(x, Items.SIZE if W >= H else Items.SIZE[::-1]), .15); pl = self.plate(self.size(x, self.tsize) * 255); nm = self.numbers(x)
+            x = self.rgb(nv12, idx[i:i + 8], v); p = self.people(x); it = self.items(self.size(x, Items.SIZE if W >= H else Items.SIZE[::-1]), .08); pl = self.plate(self.size(x, self.tsize) * 255); nm = self.numbers(x); ow = self.second(x, .04)
             sc = p.new_tensor([W, H, W, H])
             for k in range(len(x)):
                 q = p[p[:, 0] == k]; f = q[q[:, 1] == 0][:, 2:7]; hd = q[(q[:, 1] == 1) & (q[:, 6] > .25)][:, 2:7]; parts = q[(q[:, 1] == 2) & (q[:, 6] > .4)][:, 2:7]
@@ -271,9 +312,28 @@ class Engine:
                     if ok and not seen and b[4] < .5 and float(area(b[None])) > .04 * W * H and not bool((inside & (heads[:, 4] > .5)).any()): self.note("face", idx[i + k], v, b, b[4], "large, no clear head"); continue
                     if ok and b[4] < a.face_thr2 and float(area(b[None])) > .25 * W * H: self.note("face", idx[i + k], v, b, b[4], "very large and unsure"); continue
                     per[i + k].append((FACE, b[:4], float(b[4]), None) if ok else ("?face", b[:4], float(b[4]), None))
-                z = it[it[:, 0] == k]
+                # a clear head at the lower edge is the wearer's own, seen from the camera on it: hidden even where no face is made out
+                for h in merge(heads[(heads[:, 4] > .3) & (heads[:, 3] > .95 * H) & (area(heads) > .03 * W * H)], .6) if len(heads) else []:
+                    if any(kd == FACE and float(inter(b[None], h[None, :4])[0, 0]) > .5 * float(area(h[None])[0]) for kd, b, _, _ in per[i + k]): continue
+                    if len(hd) and bool(((inter(h[None, :4], hd[:, :4])[0] / (area(h[None]) + area(hd) - inter(h[None, :4], hd[:, :4])[0]) > .45) & (hd[:, 4] > h[4])).any()): continue
+                    per[i + k].append((FACE if h[4] > .5 else "?face", h[:4], float(h[4]), None))
+                z = it[it[:, 0] == k]; wk = ow[(ow[:, 0] == k) & (area(ow[:, 2:6]) < .4 * W * H)]
+                wn = torch.cat([torch.cat([z[:, 2:6] * sc, z[:, 6:7]], 1)[z[:, 1] != 1], wk[:, 2:7]]); wn = wn[wn[:, 4].argsort(descending=True)[:60], :4].double().cpu().numpy()
+                self.weak_np[i + k] = [(PHONE, b, None) for b in wn] + [(NUMBER, np.r_[q.min(0), q.max(0)].astype(np.float64), q.astype(np.float64)) for f, vd, q, _ in nm if f == k and vd == "weak"]
                 for c, thr in ((0, a.phone_thr), (1, a.qr_thr), (2, a.card_thr)):
                     y = z[z[:, 1] == c]; y = torch.cat([y[:, 2:6] * sc, y[:, 6:7]], 1)
+                    # half sure and the second model sees nothing of the kind there: a road sign, a window, a grille
+                    if len(y):
+                        alone = (y[:, 4] > thr) & (y[:, 4] < .7) & ~((inter(y[:, :4], wk[:, 2:6]) > .3 * torch.minimum(area(y)[:, None], area(wk[:, 2:6])[None])).any(1) if len(wk) else torch.zeros(len(y), dtype=torch.bool, device=self.dev))
+                        for b in y[alone]: self.note(NAMES[PHONE + c], idx[i + k], v, b, b[4], "only one model sees it")
+                        y[alone, 4] = .19
+                    # second opinion: sure alone, or both models half sure of the same spot, or an object cut by the picture edge; anything less only keeps a known object going
+                    o = ow[(ow[:, 0] == k) & (ow[:, 1] == c) & (ow[:, 6] > .2)][:, 2:7].clone()
+                    if len(o):
+                        both = (inter(o[:, :4], y[:, :4]) / (area(o)[:, None] + area(y)[None] - inter(o[:, :4], y[:, :4])).clamp_min(1e-6) > .4).float() * y[None, :, 4] if len(y) else o.new_zeros(len(o), 1)
+                        cut = (o[:, 0] < 8) | (o[:, 1] < 8) | (o[:, 2] > W - 8) | (o[:, 3] > H - 8); part = area(o) / (W * H)
+                        sure = (o[:, 4] > .4) & (part < .4) | (part < .12) & ((o[:, 4] + both.amax(1) > .42) | cut); o[:, 4] = torch.where(sure, o[:, 4] * .1 + .9, .19); o = o[sure | (part < .12)]      # a weak guess that fills the view is the view
+                    y = torch.cat([y[y[:, 4] > .15], o])
                     for b in merge(y, .7) if len(y) else []:
                         # two or more readings and nothing private on it: a machine display, whatever the item model says
                         on = [v for f, v, q, _ in nm if f == k and b[0] < q[:, 0].mean() < b[2] and b[1] < q[:, 1].mean() < b[3]]
@@ -288,11 +348,13 @@ class Engine:
                         if big: continue
                         per[i + k].append((PHONE + c if b[4] > thr else "?" + NAMES[PHONE + c], b[:4], float(b[4]), None))
             for k, b, s, ok in self.plates(x, pl):
-                if ok: per[i + k].append((PLATE, b, s, None))
+                if ok: per[i + k].append((PLATE, torch.minimum(grown(b[None], .06)[0].clamp_min(0), lim[[2, 3, 2, 3]]), s, None))      # the first and last character sit close to the edge
                 elif ok is None: self.note("plate", idx[i + k], v, b, s, "looks like a plate, not readable")
             for k, verdict, q, tx in nm:
-                if verdict == "reading": continue
+                if verdict in ("reading", "weak"): continue
                 b = torch.tensor(np.r_[q.min(0), q.max(0)], device=self.dev, dtype=torch.float32); per[i + k].append((NUMBER if verdict == "hide" else "?number", b, .9, torch.tensor(q, device=self.dev, dtype=torch.float32)))
+        for kd, b, s, q in self.prev.get(v, []):    # still there at the end of the batch before, whose last frame is this first one
+            if not any(k2 == kd and float(inter(b[None], b2[None])[0, 0]) > .5 * float(torch.minimum(area(b[None]), area(b2[None]))[0]) for k2, b2, _, _ in per[0]): per[0].append((kd, b, s, q))
         live, done = [], []
         for k in range(K):                       # link to tracks seen at most 3 detection frames ago, allowing for camera motion
             c = torch.stack([(b[:2] + b[2:]) / 2 for _, b, _, _ in per[k]]) if per[k] else None; used = set()
@@ -309,13 +371,85 @@ class Engine:
                     if s >= (.16 if kd == "?face" else getattr(self.a, "review_thr", .2)): self.note(kd[1:], idx[k], v, b, s)
                     continue
                 t = Track(kd, v); t.b[k], t.s[k], t.q[k] = b, s, q; live.append(t)
-            done += [t for t in live if k - max(t.b) >= 3]; live = [t for t in live if k - max(t.b) < 3]
-        done += live; self.hold([t for t in done if t.kind == FACE], tops, K)
+            gap = max(3, 3 * self.every // self.step); done += [t for t in live if k - max(t.b) >= gap]; live = [t for t in live if k - max(t.b) < gap]
+        done += live
+        self.luma, self.greys = nv12[:, :H, v * W:(v + 1) * W], {}
+        self.follow(done, idx, cam); self.last[v] = [(t.kind, t.b[K - 1], 1.5 if t.kind != FACE and sum(q > .4 for q in t.s.values()) > 2 else min(1., max(t.s.values())), t.q[K - 1]) for t in done if K - 1 in t.b and max(t.s.values()) > .5]; self.hold([t for t in done if t.kind == FACE], tops, K)
         return done, hands
+
+    def grey(self, f):                         # one frame at half size for motion tracking
+        if f not in self.greys: self.greys[f] = F.avg_pool2d(self.luma[f][None, None].float(), 2)[0, 0].byte().cpu().numpy()
+        return self.greys[f]
+
+    def glide(self, box, quad, f, to):
+        """Moves a box from frame f to frame `to` with the picture inside it (Lucas-Kanade points, frame by frame). None when it is lost."""
+        import cv2
+        b, q = box, quad; one = 1 if to > f else -1
+        for g in range(f, to, one):
+            A, C = self.grey(g), self.grey(g + one); m = np.zeros_like(A); h, w = m.shape; x0, y0, x1, y1 = np.clip(b / 2, 0, [w, h, w, h]).astype(int)
+            if x1 - x0 < 5 or y1 - y0 < 5: return None
+            m[y0:y1, x0:x1] = 255; pts = cv2.goodFeaturesToTrack(A, 80, .01, 3, mask=m)
+            if pts is None or len(pts) < 6: return None
+            opt = dict(winSize=(21, 21), maxLevel=4); n, ok, _ = cv2.calcOpticalFlowPyrLK(A, C, pts, None, **opt); r, ok2, _ = cv2.calcOpticalFlowPyrLK(C, A, n, None, **opt)
+            k = (ok[:, 0] & ok2[:, 0]).astype(bool) & (np.abs(r - pts).max((1, 2)) < 1.5)
+            if k.sum() < 6: return None
+            M, inl = cv2.estimateAffinePartial2D(pts[k], n[k], ransacReprojThreshold=2)
+            if M is None or inl.sum() < 6 or inl.mean() < .4: return None
+            z = float(np.hypot(M[0, 0], M[0, 1]))
+            if not .8 < z < 1.25: return None
+            mv = lambda v: (v / 2 @ M[:, :2].T + M[:, 2]) * 2
+            c = mv(np.array([(b[:2] + b[2:]) / 2]))[0]; e = (b[2:] - b[:2]) / 2 * z; b = np.r_[c - e, c + e]; q = mv(q) if q is not None else None
+        return b, q
+
+    def look(self, f, b, n=24):                # the picture inside a box as n x n samples, and which of them lie in view
+        g = self.grey(f); u = (np.arange(n) + .5) / n; x = ((b[0] + u * (b[2] - b[0])) / 2).astype(int); y = ((b[1] + u * (b[3] - b[1])) / 2).astype(int); h, w = g.shape
+        return g[np.ix_(y.clip(0, h - 1), x.clip(0, w - 1))].astype(np.float32), ((y >= 0) & (y < h))[:, None] & ((x >= 0) & (x < w))[None]
+
+    def follow(self, tracks, idx, cam, most=60):
+        """Phones, cards, numbers and plates come into and leave the picture blurred and cut off, too unclear for any detector: a confirmed one is
+        followed by the motion of its picture, or through weak hits, to both sides, as long as it still looks the same."""
+        K = len(idx); lim = np.array([self.vw, self.h, self.vw, self.h]); have = [{} for _ in range(K)]
+        for t in tracks:
+            if t.kind != FACE:
+                for k, b in t.b.items(): have[k].setdefault(t.kind in (NUMBER, PLATE), []).append(b.cpu().numpy())
+        for t in sorted(tracks, key=lambda t: -len(t.b)):
+            if t.kind == FACE or max(t.s.values()) < (.5 if t.kind == PLATE else .7): continue
+            if not self.a.stills and max(t.s.values()) < 1.2 and sum(v > .4 for v in t.s.values()) < (2 if t.kind in (NUMBER, PLATE) else 3): continue      # one or two hits may be a mistake: those frames are blurred, but it is not followed
+            if t.kind == NUMBER and not self.a.stills:                      # only half of the number was read here, but all of it a moment before or after
+                for ks in (sorted(t.b), sorted(t.b, reverse=True)):
+                    for i, j in zip(ks, ks[1:]):
+                        o, q, d = (v.cpu().numpy().astype(np.float64) for v in (t.b[i], t.q[i], t.b[j])); z = self.glide(o, q, idx[i], idx[j])
+                        if z is None: continue
+                        p, ok = self.look(idx[j], z[0]); r, ok2 = self.look(idx[i], o); ok = ok & ok2; w = np.prod(np.clip(np.minimum(z[0][2:], d[2:]) - np.maximum(z[0][:2], d[:2]), 0, None))
+                        if ok.mean() > .06 and np.corrcoef(p[ok], r[ok])[0, 1] > .5 and w > .6 * np.prod(d[2:] - d[:2]) and np.prod(z[0][2:] - z[0][:2]) > 1.15 * np.prod(d[2:] - d[:2]): t.b[j], t.q[j] = (torch.tensor(v, device=self.dev, dtype=torch.float32) for v in z)
+            for step in (1, -1):
+                j = max(t.b) if step > 0 else min(t.b); o = t.b[j].cpu().numpy().astype(np.float64); q = None if t.q[j] is None else t.q[j].cpu().numpy().astype(np.float64); miss = 0; at = j; ref = None if self.a.stills else self.look(idx[j], o); full = np.prod(o[2:] - o[:2])
+                while True:
+                    j += step
+                    if not 0 <= j < K or miss > 2 or abs(idx[j] - idx[at]) > (1 if self.a.stills else most): break
+                    z = None
+                    if not self.a.stills and not miss:
+                        z = self.glide(o, q, idx[at if j - step == at else j - step], idx[j])
+                        if z is not None:
+                            p, ok = self.look(idx[j], z[0]); ok = ok & ref[1]
+                            if ok.mean() < .06: break                                    # out of the picture
+                            if np.corrcoef(p[ok], ref[0][ok])[0, 1] < .4: z = None         # something else now
+                    if z is None:
+                        c = [(float(np.prod(np.clip(np.minimum(o[2:], b[2:]) - np.maximum(o[:2], b[:2]), 0, None)) / max(1e-6, min(np.prod(o[2:] - o[:2]), np.prod(b[2:] - b[:2])))), b, g) for kd, b, g in self.weak_np[j] if (kd == NUMBER) == (t.kind == NUMBER) and t.kind != PLATE and .25 < np.prod(b[2:] - b[:2]) / max(1e-6, np.prod(o[2:] - o[:2])) < 2.5]
+                        c = max(c, key=lambda v: v[0]) if c else None
+                        if c is None or c[0] < .5: miss += 1; continue
+                        z = c[1], c[2]
+                        if not self.a.stills: ref = self.look(idx[j], z[0])
+                    miss = 0; o, q = z; b = np.clip(o, 0, lim)
+                    if np.prod(b[2:] - b[:2]) < 60: break
+                    if any(np.prod(np.clip(np.minimum(b[2:], c[2:]) - np.maximum(b[:2], c[:2]), 0, None)) > .85 * np.prod(b[2:] - b[:2]) for c in have[j].get(t.kind in (NUMBER, PLATE), [])): break      # already covered by another track
+                    have[j].setdefault(t.kind in (NUMBER, PLATE), []).append(b)
+                    f32 = lambda v: torch.tensor(v, device=self.dev, dtype=torch.float32)
+                    t.b[j], t.s[j], t.q[j] = f32(b if t.q[at] is None else o), .5, None if q is None else f32(q)
 
     def hold(self, faces, tops, K, most=5):
         """A face does not vanish while its head is still in view: its box moves on with the head for up to `most` detections, both ways."""
-        if self.a.stills: most = 1
+        most = 1 if self.a.stills else most * self.every // self.step
         iou = lambda b, z: inter(b[None, :4], z[:, :4])[0] / (area(b[None]) + area(z) - inter(b[None, :4], z[:, :4])[0])
         seen = [[t.b[k] for t in faces if k in t.b] for k in range(K)]
         for t in sorted(faces, key=lambda t: -max(t.s.values())):
@@ -333,20 +467,35 @@ class Engine:
 
     def note(self, kind, frame, v, b, s, why="uncertain"): self.review.append(dict(frame=int(frame), view=int(v), kind=kind, why=why, score=round(float(s), 2), box=[round(float(z)) for z in b[:4]]))
 
+    def to_edge(self, q):
+        """A number that ends close to the left or right picture edge is probably cut by it: hidden up to the edge."""
+        q = q.clone(); u = q[1] - q[0]; tall = float((q[3] - q[0]).norm())
+        if float(u[0].abs()) < .5 * float(u.norm().clamp_min(1)): return q
+        a, b = ([0, 3], [1, 2]) if u[0] > 0 else ([1, 2], [0, 3]); u = u / u[0]; l, r = float(q[a, 0].min()), self.vw - float(q[b, 0].max())
+        if 0 < r < 5 * tall: q[b] += u * (r + 2)
+        if 0 < l < 5 * tall: q[a] -= u * (l + 2)
+        return q
+
     def draw(self, nv12, n, idx, v, cam, tracks, hands, M):
         """Per frame: every track's box by interpolation; ellipse for faces, quad for numbers and plates, segmented contour for items; hands cut out."""
-        dev = self.dev; H, W = self.h, self.vw; rows, kinds, quads, sure = [], [], [], []; N = self.every; ends = 0 if self.a.stills else N - 1
+        dev = self.dev; H, W = self.h, self.vw; rows, kinds, quads, sure = [], [], [], []; N = self.step; ends = 0 if self.a.stills else N - 1
         for t in tracks:
-            ks = sorted(t.b); B = torch.stack([t.b[k] for k in ks]); ix = [idx[k] for k in ks]
+            ks = sorted(t.b); B = torch.stack([t.b[k] for k in ks]); ix = [idx[k] for k in ks]; size = float((B[0, 2:] - B[0, :2]).max())
+            def beyond(a, b, f):               # before the first or after the last look at it: it goes on moving if it was moving, else it follows the camera
+                if len(ks) > 1:
+                    w = (B[a] - B[b]) / (ix[a] - ix[b]); w = ((w[:2] + w[2:]) / 2).repeat(2)
+                    if float(w.abs().max()) > .04 * size and abs(ix[a] - ix[b]) <= 2 * N: return B[a] + w * (f - ix[a])
+                return B[a] + (cam[f] - cam[ix[a]]).repeat(2)
             for f in range(max(0, ix[0] - ends), min(n, ix[-1] + ends + 1)):
                 j = int(np.searchsorted(ix, f, side="right")) - 1
-                if j < 0: b, z = B[0] + (cam[f] - cam[ix[0]]).repeat(2), 0
-                elif j >= len(ks) - 1: b, z = B[-1] + (cam[f] - cam[ix[-1]]).repeat(2), len(ks) - 1
+                if j < 0: b, z = beyond(0, 1, f), 0
+                elif j >= len(ks) - 1: b, z = beyond(-1, -2, f), len(ks) - 1
                 else:
                     u = (f - ix[j]) / (ix[j + 1] - ix[j]); b = B[j] * (1 - u) + B[j + 1] * u; z = j if u < .5 else j + 1
                     e = (B[j + 1] - B[j]).abs().max() * min(u, 1 - u) * .3; b = b + b.new_tensor([-1, -1, 1, 1]) * e       # slack where interpolation is least sure
-                q = t.q[ks[z]]; o = B[z]; rows.append(torch.cat([b.new_tensor([f]), b])); kinds.append(t.kind); sure.append(t.s[ks[z]])
-                quads.append((q - o[:2]) / (o[2:] - o[:2]).clamp_min(1) * (b[2:] - b[:2]) + b[:2] if q is not None else torch.stack([b[[0, 1]], b[[2, 1]], b[[2, 3]], b[[0, 3]]]))
+                q = t.q[ks[z]]; o = B[z]; q = (q - o[:2]) / (o[2:] - o[:2]).clamp_min(1) * (b[2:] - b[:2]) + b[:2] if q is not None else torch.stack([b[[0, 1]], b[[2, 1]], b[[2, 3]], b[[0, 3]]])
+                if t.kind == NUMBER: q = self.to_edge(q); b = torch.cat([q.amin(0), q.amax(0)])
+                rows.append(torch.cat([b.new_tensor([f]), b])); kinds.append(t.kind); sure.append(t.s[ks[z]]); quads.append(q)
         if not rows: return
         R = torch.stack(rows); kd = torch.tensor(kinds, device=dev); sure = torch.tensor(sure, device=dev); Q = torch.stack(quads); fr = R[:, 0].long(); box = grown(R[:, 1:], .06); size = (box[:, 2:] - box[:, :2]).amax(1)
         # hands seen around this moment, wherever they were in the detection frames before and after
@@ -371,6 +520,9 @@ class Engine:
     def shapes(self, M, fr, kd, box, Q):
         S = self.MASK; _, MH, MW = M.shape; y, x = torch.meshgrid((torch.arange(MH, device=M.device) + .5) * S, (torch.arange(MW, device=M.device) + .5) * S, indexing="ij"); N = len(fr)
         m = self.local(kd, box, Q, x[None].expand(N, -1, -1), y[None].expand(N, -1, -1)); k, a, b = m.nonzero(as_tuple=True); M[fr[k], a, b] = True
+        for i in (kd == FACE).nonzero()[:, 0].tolist():
+            x0, y0, x1, y1 = (int(v) for v in (box[i] / S).tolist()); y0, x0 = max(0, y0 - 1), max(0, x0 - 1); y1, x1 = min(MH, y1 + 2), min(MW, x1 + 2)
+            if y1 > y0 and x1 > x0: self.faces.append((int(fr[i]), y0, y1, x0, x1, m[i, y0:y1, x0:x1].clone()))
 
     def closeup(self, nv12, v, M, fr, kd, box, Q, size, sure):
         """Look again at full resolution around each object: hands and facial features by the person model, contours by SAM; then object minus hands."""
@@ -394,6 +546,9 @@ class Engine:
                 ear = lambda b: len(pt) and bool((inter(b[None, :4], pt[:, :4])[0] > .6 * area(pt)).any())      # an ear, eye, nose or mouth in it: no hand
                 small = lambda b: float((b[2:4] - b[:2]).max()) < .35 * float((f[-1, 2:4] - f[-1, :2]).max())      # a hand in front of a head is nearer than it, so never tiny next to it: that is an ear
                 h = [b for b in h if not (float(inter(b[None, :4], f[-1:, :4])[0, 0]) > .75 * float(area(b[None])[0]) and (not both(b) or ear(b) or small(b)))]
+            # a small hand completely inside a phone is on its screen (camera, video call), whichever object's look finds it; a real one reaches over the edge
+            ph = [(box[m] - org[k].repeat(2)) / side[k] for m in range(n) if kd[m] == PHONE and fr[m] == fr[k]]
+            h = [b for b in h if not any(float(inter(b[None, :4], p[None])[0, 0]) > .95 * float(area(b[None, :4])[0]) and float(area(b[None, :4])[0]) < .3 * float(area(p[None])[0]) for p in ph)]
             for j, b in enumerate(h[:P - 1]): pr[k, j + 1] = b[:4]; use[k, j + 1] = True; hs[k, j + 1] = b[4]
         L = self.sam(F.interpolate(crops, size=(S, S), mode="bilinear", antialias=True, align_corners=False), pr); G = 160; L = F.interpolate(L, size=(G, G), mode="bilinear", align_corners=False); t = (torch.arange(G, device=dev) + .5) / G
         Y, X = torch.meshgrid(t, t, indexing="ij"); inb = lambda b, e: (X >= b[..., 0, None, None] - e) & (X <= b[..., 2, None, None] + e) & (Y >= b[..., 1, None, None] - e) & (Y <= b[..., 3, None, None] + e)
@@ -416,3 +571,4 @@ class Engine:
             gx, gy = (((torch.arange(x0, x1, device=dev) + .5) * C - org[k, 0]) / side[k] * G).long().clamp(0, G - 1), (((torch.arange(y0, y1, device=dev) + .5) * C - org[k, 1]) / side[k] * G).long().clamp(0, G - 1); f = fr[k]
             self.free.append((int(f), y0, y1, x0, x1, clean[k][gy][:, gx] & ~out[k][gy][:, gx]))
             M[f, y0:y1, x0:x1] |= out[k][gy][:, gx]
+            if kd[k] == FACE: self.faces.append((int(f), y0, y1, x0, x1, out[k][gy][:, gx]))
